@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Day Tracker</title>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--text:#1c2230;--muted:#667085;--line:#e3e6ec;--accent:#3b5bdb;--on:#fff;--bad:#c92a2a;--good:#2b8a3e;--warn:#a85f00}
+@media(prefers-color-scheme:dark){:root{--bg:#12141a;--card:#1b1f28;--text:#e8eaf0;--muted:#98a1b3;--line:#2c3240;--accent:#7c93ff;--on:#10131c;--bad:#ff8787;--good:#69db7c;--warn:#ffc078}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:860px;margin:auto;padding:16px}
+h1{font-size:22px;margin:4px 0}h2{font-size:16px;margin:20px 0 8px}
+.muted{color:var(--muted);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+button,input,select,textarea{font:inherit;color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-width:100%}
+button{cursor:pointer}button.primary{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+textarea{width:100%;min-height:70px}
+nav{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}
+nav button[aria-selected=true]{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px}
+.grid label{display:flex;flex-direction:column;font-size:12px;color:var(--muted);gap:2px}
+.wide{grid-column:1/-1}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.item{display:flex;gap:10px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--line);border-radius:10px;padding:10px;margin:6px 0}
+.item.high{border-left-color:var(--bad)}.item.medium{border-left-color:var(--warn)}
+.item input[type=checkbox]{width:20px;height:20px;margin-top:2px;flex:none}
+.item .body{flex:1;min-width:0;overflow-wrap:anywhere}
+.item.done .title{text-decoration:line-through;color:var(--muted)}
+.item button{padding:3px 8px;font-size:13px}
+.late{color:var(--bad)}.ok{color:var(--good)}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px}.stat b{display:block;font-size:22px}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;min-width:80px}.bar i{display:block;height:100%;background:var(--good)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+#toasts{position:fixed;right:12px;bottom:12px;width:min(340px,calc(100% - 24px));z-index:5}
+.toast{background:var(--card);border:2px solid var(--accent);border-radius:10px;padding:10px;margin-top:8px;box-shadow:0 6px 20px #0004}
+[hidden]{display:none!important}
+#auth{max-width:380px;margin:24px auto}
+#auth label{display:block;font-size:13px;color:var(--muted);margin:10px 0}
+#auth input{display:block;width:100%;color:var(--text)}
+@media print{nav,form,header button,#toasts,.noprint{display:none!important}body{background:#fff;color:#000}}
+</style>
+</head>
+<body>
+<main id="auth" hidden>
+  <h1>My Day Tracker</h1>
+  <form id="authForm" class="card">
+    <h2 id="authTitle" style="margin-top:0">Sign in</h2>
+    <label id="nameRow" hidden>Your name<input id="aName" autocomplete="name"></label>
+    <label>Email<input id="aEmail" type="email" required autocomplete="username"></label>
+    <label>Password (at least 6 characters)<input id="aPass" type="password" required minlength="6" autocomplete="current-password"></label>
+    <label id="confirmRow" hidden>Confirm password<input id="aPass2" type="password" autocomplete="new-password"></label>
+    <p id="authError" class="late" role="alert"></p>
+    <div class="row"><button class="primary" id="authGo">Sign in</button><button type="button" id="authSwitch">New here? Sign up</button></div>
+  </form>
+  <p class="muted">Your account and records are saved only in this browser on this device. A forgotten password cannot be reset.</p>
+</main>
+
+<main id="app" hidden>
+<header>
+  <h1>My Day Tracker</h1>
+  <div class="muted" id="todayLabel"></div>
+  <div class="row"><span class="muted" id="who"></span><button type="button" id="signOut">Sign out</button></div>
+</header>
+<div id="banner"></div>
+<nav id="tabs"></nav>
+
+<form id="form" class="card">
+  <div class="grid">
+    <label class="wide">What needs doing?<input id="fTitle" required placeholder="e.g. Team meeting, send resume"></label>
+    <label>Type<select id="fType"><option>Task</option><option>Meeting</option><option>Work</option><option>Personal</option><option>Learning</option></select></label>
+    <label>Date<input type="date" id="fDate" required></label>
+    <label>Time (optional)<input type="time" id="fTime"></label>
+    <label>Priority<select id="fPri"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select></label>
+    <label>Remind me<select id="fLead"><option value="0">At the time</option><option value="5">5 min before</option><option value="10" selected>10 min before</option><option value="30">30 min before</option><option value="60">1 hour before</option></select></label>
+    <label>Repeat<select id="fRepeat"><option value="">Never</option><option value="daily">Every day</option><option value="weekdays">Mon to Fri</option><option value="weekly">Every week</option><option value="monthly">Every month</option></select></label>
+    <label class="wide">Notes (optional)<input id="fNotes" placeholder="Meeting link, details"></label>
+  </div>
+  <div class="row" style="margin-top:10px">
+    <button class="primary" id="fSave">Add</button>
+    <button type="button" id="fCancel" hidden>Cancel edit</button>
+  </div>
+</form>
+
+<section id="view"></section>
+</main>
+<div id="toasts" aria-live="polite"></div>
+<input type="file" id="restoreFile" accept=".json" hidden>
+
+<script>
+"use strict";
+const BASE="myDayTracker.v1",USERS="myDayTracker.users",SESSION="myDayTracker.session";
+const $=id=>document.getElementById(id);
+const read=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}};
+const users=read(USERS,{});
+const me=read(SESSION,null);
+const user=me&&Object.hasOwn(users,me)?users[me]:null;
+const KEY=BASE+":"+(user?me:"");
+const pad=n=>String(n).padStart(2,"0");
+const ymd=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const parse=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return ymd(d)};
+const today=()=>ymd(new Date());
+const nice=s=>parse(s).toLocaleDateString("en-IN",{weekday:"short",day:"numeric",month:"short"});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+const blank=()=>({tasks:[],series:[],journal:{},sent:{},settings:{summaryTime:"17:30",sound:true},lastBackup:null});
+let db=blank();
+try{const raw=localStorage.getItem(KEY);if(raw)db=Object.assign(blank(),JSON.parse(raw))}
+catch(e){setTimeout(()=>toast("Could not read saved data. Restore a backup from Settings."),0)}
+
+function save(){
+  try{localStorage.setItem(KEY,JSON.stringify(db))}
+  catch(e){toast("Saving failed. This browser is blocking storage. Download a backup now.")}
+}
+
+/* ---------- repeating tasks ---------- */
+function matches(s,day){
+  const a=parse(s.start),d=parse(day);
+  if(s.repeat==="daily")return true;
+  if(s.repeat==="weekdays")return d.getDay()>0&&d.getDay()<6;
+  if(s.repeat==="weekly")return d.getDay()===a.getDay();
+  const last=new Date(d.getFullYear(),d.getMonth()+1,0).getDate();
+  return d.getDate()===Math.min(a.getDate(),last);
+}
+function generate(){
+  const horizon=addDays(today(),31);let changed=false;
+  for(const s of db.series){
+    for(let day=s.until?addDays(s.until,1):s.start;day<=horizon;day=addDays(day,1)){
+      if(matches(s,day))db.tasks.push({...s.template,id:uid(),date:day,seriesId:s.id,done:false,doneAt:null});
+      s.until=day;changed=true;
+    }
+  }
+  if(changed)save();
+}
+
+/* ---------- views ---------- */
+let tab="Today",editing=null,search="";
+let repDate=today(),repKind="Daily";
+const TABS=["Today","Upcoming","All","Reports","Notes","Settings"];
+const sortT=(a,b)=>(a.date+(a.time||"99")).localeCompare(b.date+(b.time||"99"));
+
+function itemHTML(t){
+  const now=new Date(),late=!t.done&&(t.date<today()||(t.date===today()&&t.time&&t.time<`${pad(now.getHours())}:${pad(now.getMinutes())}`));
+  return `<div class="item ${t.priority} ${t.done?"done":""}">
+  <input type="checkbox" data-act="toggle" data-id="${esc(t.id)}" ${t.done?"checked":""} aria-label="Mark done: ${esc(t.title)}">
+  <div class="body"><div class="title">${esc(t.title)}</div>
+  <div class="muted">${esc(t.type)} · ${nice(t.date)}${t.time?" · "+esc(t.time):""} · ${esc(t.priority)}${t.seriesId?" · repeats":""}${late?' · <span class="late">overdue</span>':""}${t.done?' · <span class="ok">done</span>':""}</div>
+  ${t.notes?`<div class="muted">${esc(t.notes)}</div>`:""}</div>
+  <div class="row">${!t.done&&t.date<=today()?`<button data-act="tomorrow" data-id="${esc(t.id)}">Tomorrow</button>`:""}<button data-act="edit" data-id="${esc(t.id)}">Edit</button><button data-act="delete" data-id="${esc(t.id)}">Delete</button></div></div>`;
+}
+const list=(arr,empty)=>arr.length?arr.map(itemHTML).join(""):`<div class="muted">${empty}</div>`;
+
+function todayView(){
+  const t=today(),mine=db.tasks.filter(x=>x.date===t).sort(sortT);
+  const over=db.tasks.filter(x=>x.date<t&&!x.done).sort(sortT);
+  const done=mine.filter(x=>x.done).length,pct=mine.length?Math.round(done*100/mine.length):0;
+  return `<div class="stats">
+  <div class="stat"><b>${mine.length-done}</b>pending today</div>
+  <div class="stat"><b>${done}</b>done today</div>
+  <div class="stat"><b>${mine.filter(x=>x.type==="Meeting"&&!x.done).length}</b>meetings left</div>
+  <div class="stat"><b class="${over.length?"late":""}">${over.length}</b>overdue</div></div>
+  <div class="bar" style="margin-top:10px"><i style="width:${pct}%"></i></div>
+  ${over.length?`<h2>Overdue from earlier days</h2>${list(over,"")}`:""}
+  <h2>Today</h2>${list(mine,"Nothing planned for today. Add your first item above.")}`;
+}
+
+/* ---------- reports ---------- */
+function range(){
+  const d=parse(repDate);
+  if(repKind==="Daily")return[repDate,repDate];
+  if(repKind==="Weekly"){const mon=addDays(repDate,-((d.getDay()+6)%7));return[mon,addDays(mon,6)]}
+  return[ymd(new Date(d.getFullYear(),d.getMonth(),1)),ymd(new Date(d.getFullYear(),d.getMonth()+1,0))];
+}
+// A period still in progress is counted only up to today, so future items don't lower the score.
+function reportRange(){const[a,b]=range(),t=today();return[a,a<=t&&b>t?t:b]}
+function summary(arr){
+  const done=arr.filter(x=>x.done);
+  return{total:arr.length,done:done.length,pending:arr.length-done.length,
+    late:done.filter(x=>x.doneAt&&x.doneAt>x.date).length,
+    pct:arr.length?Math.round(done.length*100/arr.length):0};
+}
+const inRange=(a,b)=>db.tasks.filter(x=>x.date>=a&&x.date<=b).sort(sortT);
+function breakdown(title,rows){
+  return `<h2>${title}</h2><div class="card scroll"><table><tr><th>Period</th><th>Planned</th><th>Done</th><th>Pending</th><th>Completion</th></tr>${rows.map(([label,s])=>
+  `<tr><td>${label}</td><td>${s.total}</td><td>${s.done}</td><td>${s.pending}</td><td>${s.total?s.pct+'%<div class="bar"><i style="width:'+s.pct+'%"></i></div>':"–"}</td></tr>`).join("")}</table></div>`;
+}
+function reportView(){
+  const[a,b]=reportRange(),arr=inRange(a,b),s=summary(arr);
+  let extra="";
+  if(repKind!=="Daily"){
+    const days=[];for(let d=a;d<=b;d=addDays(d,1))days.push(d);
+    if(repKind==="Monthly"){
+      const weeks=[];let cur=null;
+      for(const d of days){if(!cur||parse(d).getDay()===1){cur={from:d,to:d};weeks.push(cur)}cur.to=d}
+      extra+=breakdown("Week by week",weeks.map((w,i)=>[`Week ${i+1} (${nice(w.from)} to ${nice(w.to)})`,summary(inRange(w.from,w.to))]));
+    }
+    extra+=breakdown("Day by day",days.map(d=>[nice(d),summary(inRange(d,d))]));
+    const types=[...new Set(arr.map(x=>x.type))];
+    if(types.length)extra+=breakdown("By type",types.map(t=>[esc(t),summary(arr.filter(x=>x.type===t))]));
+  }
+  const notes=Object.keys(db.journal).filter(d=>d>=a&&d<=b&&db.journal[d].trim()).sort();
+  return `<div class="row noprint">${["Daily","Weekly","Monthly"].map(k=>`<button data-act="kind" data-id="${k}" class="${k===repKind?"primary":""}">${k}</button>`).join("")}
+  <input type="date" id="repDate" value="${repDate}" aria-label="Report date">
+  <button data-act="csv">Download Excel (CSV)</button><button data-act="print">Print / Save PDF</button></div>
+  <h2>${repKind} report: ${nice(a)}${a!==b?" to "+nice(b):""} ${parse(b).getFullYear()}${b<range()[1]?" (so far)":""}</h2>
+  <div class="stats"><div class="stat"><b>${s.total}</b>planned</div><div class="stat"><b>${s.done}</b>done</div><div class="stat"><b>${s.pending}</b>pending</div><div class="stat"><b>${s.late}</b>done late</div><div class="stat"><b>${s.pct}%</b>completion</div></div>
+  ${extra}
+  <h2>Items</h2><div class="card scroll">${arr.length?`<table><tr><th>Date</th><th>Item</th><th>Type</th><th>Status</th></tr>${arr.map(t=>`<tr><td>${nice(t.date)}</td><td>${esc(t.title)}</td><td>${esc(t.type)}</td><td>${t.done?"Done":"Pending"}</td></tr>`).join("")}</table>`:'<span class="muted">No items in this period.</span>'}</div>
+  ${notes.length?`<h2>Work notes</h2><div class="card">${notes.map(d=>`<p><b>${nice(d)}</b><br>${esc(db.journal[d]).replace(/\n/g,"<br>")}</p>`).join("")}</div>`:""}`;
+}
+
+function render(){
+  $("todayLabel").textContent=new Date().toLocaleDateString("en-IN",{weekday:"long",day:"numeric",month:"long",year:"numeric"});
+  $("tabs").innerHTML=TABS.map(t=>`<button data-act="tab" data-id="${t}" aria-selected="${t===tab}">${t}</button>`).join("");
+  $("form").hidden=!["Today","Upcoming","All"].includes(tab);
+  let h="";
+  if(tab==="Today")h=todayView();
+  if(tab==="Upcoming")h=`<h2>Next 7 days</h2>${list(db.tasks.filter(x=>x.date>today()&&x.date<=addDays(today(),7)).sort(sortT),"Nothing in the next 7 days.")}`;
+  if(tab==="All")h=`<input id="search" type="search" placeholder="Search title or notes" value="${esc(search)}" style="width:100%"><div id="results">${allList()}</div>`;
+  if(tab==="Reports")h=reportView();
+  if(tab==="Notes")h=`<h2>Work notes for today</h2><div class="muted">What did you work on, learn or get stuck on? Saved as you type and included in reports.</div><textarea id="journal" style="min-height:180px">${esc(db.journal[today()]||"")}</textarea>
+  ${Object.keys(db.journal).filter(d=>d<today()&&db.journal[d].trim()).sort().reverse().slice(0,30).map(d=>`<div class="card"><b>${nice(d)}</b><br>${esc(db.journal[d]).replace(/\n/g,"<br>")}</div>`).join("")}`;
+  if(tab==="Settings")h=`<div class="card"><h2 style="margin-top:0">Reminders</h2>
+  <p class="muted">Reminders work while this page is open (a minimised or background tab is fine, though it may arrive a minute or so late).</p>
+  <div class="row"><button data-act="allow">Turn on pop-up notifications</button><button data-act="test">Test reminder</button></div>
+  <p><label>Pending-task reminder at <input type="time" id="summaryTime" value="${esc(db.settings.summaryTime)}"></label></p>
+  <label><input type="checkbox" id="sound" ${db.settings.sound?"checked":""}> Play a beep</label></div>
+  <div class="card"><h2 style="margin-top:0">Phone or calendar reminders</h2><p class="muted">Download your pending timed items and import the file into Google Calendar or Outlook, which can remind you even when this page is closed. Importing is a one-time copy, so later changes here do not sync.</p><button data-act="ics">Download calendar file</button></div>
+  <div class="card"><h2 style="margin-top:0">Backup</h2><p class="muted">Your data stays only in this browser on this device. Clearing browser data erases it. Last backup: ${db.lastBackup?nice(db.lastBackup):"never"}.</p><div class="row"><button data-act="backup">Download backup</button><button data-act="restore">Restore backup</button></div></div>`;
+  $("view").innerHTML=h;
+  banner();
+}
+function allList(){
+  const q=search.toLowerCase();
+  return list(db.tasks.filter(x=>(x.date<=addDays(today(),7)||!x.seriesId)&&(x.title+" "+x.notes).toLowerCase().includes(q)).sort((a,b)=>sortT(b,a)),"No matching items.");
+}
+function banner(){
+  const t=today(),d=parse(t),out=[];
+  const monthEnd=parse(addDays(t,1)).getMonth()!==d.getMonth();
+  if(monthEnd||d.getDate()<=3){
+    const target=monthEnd?t:addDays(t,-d.getDate());
+    if(inRange(target.slice(0,8)+"01",target).length)out.push(`Your monthly report is ready. <button data-act="monthly" data-id="${target}">Open it</button>`);
+  }
+  if(db.tasks.length&&(!db.lastBackup||db.lastBackup<addDays(t,-7)))out.push('Back up your data once a week. <button data-act="backup">Download backup</button>');
+  $("banner").innerHTML=out.map(x=>`<div class="card noprint">${x}</div>`).join("");
+}
+
+/* ---------- reminders ---------- */
+let audio=null;
+document.addEventListener("click",()=>{try{audio=audio||new AudioContext();audio.resume()}catch(e){}});
+function toast(msg){
+  const el=document.createElement("div");el.className="toast";
+  el.innerHTML=`<div>${esc(msg)}</div><button>Dismiss</button>`;
+  el.querySelector("button").onclick=()=>el.remove();$("toasts").append(el);
+}
+function notify(title,body){
+  toast(title+": "+body);
+  try{if("Notification" in window&&Notification.permission==="granted")new Notification(title,{body,requireInteraction:true})}catch(e){}
+  if(db.settings.sound&&audio){const o=audio.createOscillator(),g=audio.createGain();o.connect(g);g.connect(audio.destination);g.gain.value=.15;o.frequency.value=880;o.start();o.stop(audio.currentTime+.4)}
+}
+let lastDay=today();
+function check(){
+  generate();
+  const now=new Date(),t=today();let changed=false;
+  for(const x of db.tasks){
+    if(x.done||x.date!==t||!x.time)continue;
+    const[h,m]=x.time.split(":").map(Number),due=new Date(now);due.setHours(h,m,0,0);
+    const k=`${x.id}|${x.date}|${x.time}`;
+    if(!db.sent[k]&&now>=due-x.lead*60000){db.sent[k]=t;changed=true;notify(x.type+(now>due?" was due at ":" at ")+x.time,x.title)}
+  }
+  const hm=`${pad(now.getHours())}:${pad(now.getMinutes())}`,sk="summary|"+t+"|"+db.settings.summaryTime;
+  const pending=db.tasks.filter(x=>!x.done&&x.date<=t);
+  if(db.settings.summaryTime&&hm>=db.settings.summaryTime&&!db.sent[sk]&&pending.length){
+    db.sent[sk]=t;changed=true;notify(`${pending.length} task(s) still pending`,pending.slice(0,4).map(x=>x.title).join(", "));
+  }
+  if(changed){for(const k in db.sent)if(db.sent[k]<t)delete db.sent[k];save()}
+  document.title=(pending.length?`(${pending.length}) `:"")+"My Day Tracker";
+  const typing=/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||"");
+  if(t!==lastDay&&!typing){lastDay=t;render()}else if(changed&&!typing)render();
+}
+
+/* ---------- files ---------- */
+function download(name,text,type){
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function csv(){
+  const[a,b]=reportRange();
+  const cell=v=>{let s=String(v??"");if(/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const rows=[["Date","Time","Title","Type","Priority","Status","Completed on","Notes"],...inRange(a,b).map(t=>[t.date,t.time,t.title,t.type,t.priority,t.done?"Done":"Pending",t.doneAt||"",t.notes])];
+  download(`${repKind} report ${a}.csv`,"\ufeff"+rows.map(r=>r.map(cell).join(",")).join("\r\n"),"text/csv");
+}
+function ics(){
+  const items=db.tasks.filter(x=>!x.done&&x.time&&x.date>=today()&&x.date<=addDays(today(),31));
+  if(!items.length)return toast("No pending items with a time in the next month.");
+  const clean=s=>String(s||"").replace(/\\/g,"\\\\").replace(/\r?\n/g,"\\n").replace(/[,;]/g,"\\$&");
+  const utc=d=>d.toISOString().replace(/[-:]/g,"").slice(0,15)+"Z";
+  const lines=["BEGIN:VCALENDAR","VERSION:2.0","PRODID:-//MyDayTracker//EN"];
+  for(const x of items){
+    const d=parse(x.date),[h,m]=x.time.split(":").map(Number);d.setHours(h,m);
+    lines.push("BEGIN:VEVENT",`UID:${x.id}@mydaytracker`,`DTSTAMP:${utc(new Date())}`,`DTSTART:${utc(d)}`,"DURATION:PT30M",`SUMMARY:${clean(x.title)}`,`DESCRIPTION:${clean(x.notes)}`,"BEGIN:VALARM","ACTION:DISPLAY","DESCRIPTION:Reminder",`TRIGGER:-PT${x.lead}M`,"END:VALARM","END:VEVENT");
+  }
+  lines.push("END:VCALENDAR");download("My reminders.ics",lines.join("\r\n"),"text/calendar");
+}
+
+/* ---------- actions ---------- */
+function resetForm(){
+  editing=null;$("form").reset();$("fDate").value=today();$("fSave").textContent="Add";$("fCancel").hidden=true;$("fRepeat").disabled=false;
+}
+$("form").onsubmit=e=>{
+  e.preventDefault();
+  const data={title:$("fTitle").value.trim(),type:$("fType").value,time:$("fTime").value,priority:$("fPri").value,lead:Number($("fLead").value),notes:$("fNotes").value.trim()};
+  if(!data.title)return;
+  const date=$("fDate").value,repeat=$("fRepeat").value;
+  if(editing){const t=db.tasks.find(x=>x.id===editing);if(t){Object.assign(t,data,{date});if(t.done===false)t.doneAt=null}}
+  else if(repeat)db.series.push({id:uid(),start:date,repeat,until:null,template:data});
+  else db.tasks.push({...data,id:uid(),date,done:false,doneAt:null});
+  resetForm();generate();save();render();check();
+};
+$("fCancel").onclick=resetForm;
+
+document.addEventListener("click",e=>{
+  const el=e.target.closest("[data-act]");if(!el)return;
+  const{act,id}=el.dataset,t=db.tasks.find(x=>x.id===id);
+  if(act==="tab"){tab=id;resetForm()}
+  else if(act==="toggle"){t.done=el.checked;t.doneAt=t.done?today():null}
+  else if(act==="tomorrow")t.date=addDays(today(),1);
+  else if(act==="edit"){
+    resetForm();editing=id;$("form").hidden=false;
+    $("fTitle").value=t.title;$("fType").value=t.type;$("fDate").value=t.date;$("fTime").value=t.time;$("fPri").value=t.priority;$("fLead").value=t.lead;$("fNotes").value=t.notes;
+    $("fRepeat").disabled=true;$("fSave").textContent="Save changes";$("fCancel").hidden=false;$("form").scrollIntoView();return;
+  }
+  else if(act==="delete"){
+    if(!confirm(`Delete "${t.title}"?`))return;
+    if(t.seriesId&&db.series.some(s=>s.id===t.seriesId)&&confirm("This item repeats. OK = also stop all future repeats. Cancel = delete only this one.")){
+      db.series=db.series.filter(s=>s.id!==t.seriesId);
+      db.tasks=db.tasks.filter(x=>x.id!==id&&!(x.seriesId===t.seriesId&&!x.done&&x.date>=t.date));
+    }else db.tasks=db.tasks.filter(x=>x.id!==id);
+    if(editing===id)resetForm();
+  }
+  else if(act==="kind")repKind=id;
+  else if(act==="monthly"){tab="Reports";repKind="Monthly";repDate=id}
+  else if(act==="csv")return csv();
+  else if(act==="print")return window.print();
+  else if(act==="allow"){
+    if(!("Notification" in window))return toast("This browser has no pop-up notifications. In-page alerts still work.");
+    Notification.requestPermission().then(p=>toast(p==="granted"?"Notifications are on.":"Notifications are blocked. Allow them in your browser's site settings."));return;
+  }
+  else if(act==="test")return notify("Test reminder","This is how reminders look.");
+  else if(act==="ics")return ics();
+  else if(act==="backup"){db.lastBackup=today();download(`Tracker backup ${today()}.json`,JSON.stringify(db),"application/json")}
+  else if(act==="restore")return $("restoreFile").click();
+  save();render();
+});
+$("view").addEventListener("input",e=>{
+  if(e.target.id==="search"){search=e.target.value;$("results").innerHTML=allList()}
+  if(e.target.id==="journal"){db.journal[today()]=e.target.value;save()}
+});
+$("view").addEventListener("change",e=>{
+  if(e.target.id==="repDate"&&e.target.value){repDate=e.target.value;render()}
+  if(e.target.id==="summaryTime"){db.settings.summaryTime=e.target.value;save()}
+  if(e.target.id==="sound"){db.settings.sound=e.target.checked;save()}
+});
+$("restoreFile").onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  try{
+    const data=JSON.parse(await f.text());
+    if(!Array.isArray(data.tasks)||!Array.isArray(data.series))throw 0;
+    if(confirm("Replace everything here with this backup?")){db=Object.assign(blank(),data);save();generate();render()}
+  }catch(err){toast("That file is not a valid tracker backup.")}
+  e.target.value="";
+};
+window.addEventListener("storage",e=>{if(e.key===KEY&&e.newValue){db=JSON.parse(e.newValue);render()}});
+
+/* ---------- accounts ---------- */
+let signup=false;
+function mode(on){
+  signup=on;
+  $("authTitle").textContent=$("authGo").textContent=on?"Sign up":"Sign in";
+  $("authSwitch").textContent=on?"Have an account? Sign in":"New here? Sign up";
+  $("nameRow").hidden=$("confirmRow").hidden=!on;
+  $("aName").required=$("aPass2").required=on;
+  $("authError").textContent="";
+}
+const hex=buf=>[...new Uint8Array(buf)].map(b=>pad(b.toString(16))).join("");
+async function hash(password,salt){
+  const key=await crypto.subtle.importKey("raw",new TextEncoder().encode(password),"PBKDF2",false,["deriveBits"]);
+  return hex(await crypto.subtle.deriveBits({name:"PBKDF2",hash:"SHA-256",salt:new TextEncoder().encode(salt),iterations:150000},key,256));
+}
+$("authSwitch").onclick=()=>mode(!signup);
+$("authForm").onsubmit=async e=>{
+  e.preventDefault();
+  const email=$("aEmail").value.trim().toLowerCase(),password=$("aPass").value,fail=m=>$("authError").textContent=m;
+  try{
+    const all=read(USERS,{}),found=Object.hasOwn(all,email)?all[email]:null;
+    if(signup){
+      if(password!==$("aPass2").value)return fail("The two passwords do not match.");
+      if(found)return fail("This email already has an account. Sign in instead.");
+      const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
+      all[email]={name:$("aName").value.trim(),salt,hash:await hash(password,salt)};
+      // records saved before sign-in existed move to the first account
+      const old=localStorage.getItem(BASE);
+      if(old){localStorage.setItem(BASE+":"+email,old);localStorage.removeItem(BASE)}
+      localStorage.setItem(USERS,JSON.stringify(all));
+    }else if(!found||await hash(password,found.salt)!==found.hash)return fail("Wrong email or password.");
+    localStorage.setItem(SESSION,JSON.stringify(email));
+    location.reload();
+  }catch(err){fail("This browser blocked saving. Use Chrome or Edge, not a private window.")}
+};
+$("signOut").onclick=()=>{localStorage.removeItem(SESSION);location.reload()};
+window.addEventListener("storage",e=>{if(e.key===SESSION)location.reload()});
+
+if(user){
+  $("app").hidden=false;
+  $("who").textContent=`${user.name} (${me})`;
+  resetForm();generate();render();check();
+  setInterval(check,15000);
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)check()});
+}else{
+  $("auth").hidden=false;
+  mode(!Object.keys(users).length);
+}
+</script>
+</body>
+</html>
